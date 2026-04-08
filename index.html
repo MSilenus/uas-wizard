@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#0d1117">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Under Ashen Skies — Game Loop</title>
+  <style>
+    /* ─── Design Tokens ─────────────────────────────── */
+    :root {
+      --bg:          #0d1117;
+      --surface:     #161b22;
+      --surface2:    #1c2333;
+      --border:      #30363d;
+      --text:        #e2d9c5;
+      --muted:       #8b7d6b;
+      --accent:      #c9a227;
+      --accent-dim:  rgba(201,162,39,.15);
+      --accent-glow: rgba(201,162,39,.08);
+      --red:         #c0392b;
+      --red-dim:     rgba(192,57,43,.15);
+      --green:       #27ae60;
+      --green-dim:   rgba(39,174,96,.15);
+      --blue:        #2980b9;
+      --blue-dim:    rgba(41,128,185,.15);
+      --purple:      #8e44ad;
+      --purple-dim:  rgba(142,68,173,.15);
+      --teal:        #16a085;
+      --teal-dim:    rgba(22,160,133,.15);
+      --r:           10px;
+      --r-sm:        6px;
+    }
+
+    /* ─── Reset ─────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { height: 100%; }
+    body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    /* ─── App Shell ──────────────────────────────────── */
+    #app {
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    /* ─── Header ─────────────────────────────────────── */
+    #hd {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    #btn-back {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0 14px;
+      height: 40px;
+      border-radius: var(--r-sm);
+      cursor: pointer;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: background .15s, border-color .15s;
+      flex-shrink: 0;
+      min-width: 40px;
+    }
+    #btn-back:hover:not(:disabled) { background: var(--border); border-color: var(--accent); }
+    #btn-back:disabled { opacity: .35; cursor: not-allowed; }
+    #phase-wrap { flex: 1; display: flex; justify-content: center; }
+    .phase-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 12px;
+      border-radius: 100px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    #step-counter {
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+      min-width: 40px;
+      text-align: right;
+    }
+
+    /* ─── Main ───────────────────────────────────────── */
+    #main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px 24px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* ─── Card ───────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 20px;
+      margin-bottom: 14px;
+      animation: slidein .2s ease-out;
+    }
+    @keyframes slidein {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .card-icon { font-size: 2.2rem; display: block; margin-bottom: 10px; line-height: 1; }
+    .card-title {
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-bottom: 3px;
+      color: var(--text);
+    }
+    .card-sub {
+      color: var(--muted);
+      font-size: .9rem;
+      margin-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+
+    /* ─── Body Content ───────────────────────────────── */
+    .body p  { margin-bottom: 10px; font-size: .9375rem; }
+    .body p:last-child { margin-bottom: 0; }
+    .body h3 {
+      font-size: .75rem;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--muted);
+      margin: 14px 0 6px;
+    }
+    .body h3:first-child { margin-top: 0; }
+    .body ul, .body ol { padding-left: 20px; margin-bottom: 10px; }
+    .body li { margin-bottom: 5px; font-size: .9375rem; }
+    .body li:last-child { margin-bottom: 0; }
+    .body strong { color: var(--text); }
+    .body .hi { color: var(--accent); font-weight: 600; }
+    .body .muted { color: var(--muted); font-size: .875rem; }
+    .body .danger { color: #e57373; }
+
+    /* Dice notation */
+    kbd {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: .82em;
+      font-family: inherit;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: .03em;
+    }
+
+    /* Time track indicator */
+    .tt { color: var(--accent); font-weight: 700; font-size: .85em; }
+
+    /* ─── Tables ─────────────────────────────────────── */
+    .dtable {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 10px;
+      font-size: .875rem;
+    }
+    .dtable td, .dtable th {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .dtable th {
+      background: var(--surface2);
+      font-size: .75rem;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .dtable td:first-child {
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+      width: 1%;
+    }
+    .dtable tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+
+    /* ─── Info Boxes ─────────────────────────────────── */
+    .box {
+      border-left: 3px solid var(--border);
+      background: var(--surface2);
+      padding: 10px 13px;
+      border-radius: 0 var(--r-sm) var(--r-sm) 0;
+      margin-bottom: 10px;
+      font-size: .875rem;
+    }
+    .box p { font-size: .875rem; }
+    .box ul { padding-left: 16px; }
+    .box li { font-size: .875rem; margin-bottom: 4px; }
+    .box.warn  { border-color: var(--accent); background: var(--accent-dim); }
+    .box.bad   { border-color: var(--red);    background: var(--red-dim); }
+    .box.good  { border-color: var(--green);  background: var(--green-dim); }
+    .box.tip   { border-color: var(--blue);   background: var(--blue-dim); }
+    .box.dark  { border-color: var(--purple); background: var(--purple-dim); }
+
+    /* ─── Numbered Steps ─────────────────────────────── */
+    .steps { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+    .step  { display: flex; gap: 12px; align-items: flex-start; }
+    .step-n {
+      background: var(--accent);
+      color: #0d1117;
+      width: 24px; height: 24px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: .8rem;
+      flex-shrink: 0; margin-top: 2px;
+    }
+    .step-body { flex: 1; font-size: .9rem; }
+    .step-body strong { display: block; margin-bottom: 2px; }
+
+    /* ─── Two-column compare ─────────────────────────── */
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .col-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 12px;
+      font-size: .85rem;
+    }
+    .col-card h4 { font-size: .85rem; margin-bottom: 6px; }
+    .col-card ul { padding-left: 14px; }
+    .col-card li { margin-bottom: 4px; }
+    .col-card.hi { border-color: var(--accent); }
+    @media (max-width: 380px) { .cols { grid-template-columns: 1fr; } }
+
+    /* ─── Checklist ──────────────────────────────────── */
+    .checklist { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+    .ci {
+      display: flex;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      font-size: .875rem;
+      align-items: flex-start;
+    }
+    .ci-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+      margin-top: 6px;
+    }
+
+    /* ─── Choices (Footer) ───────────────────────────── */
+    #foot {
+      padding: 12px 14px 20px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    #choices { display: flex; flex-direction: column; gap: 8px; }
+    .cbtn {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 13px 16px;
+      border-radius: var(--r-sm);
+      cursor: pointer;
+      font-size: .9375rem;
+      text-align: left;
+      min-height: 52px;
+      width: 100%;
+      line-height: 1.4;
+      transition: background .15s, border-color .15s;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .cbtn:hover, .cbtn:active { background: var(--border); border-color: var(--accent); }
+    .cbtn.primary {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .cbtn.primary:hover { background: rgba(201,162,39,.25); }
+    .cbtn.danger  { border-color: var(--red); color: #e57373; }
+    .cbtn.danger:hover { background: var(--red-dim); }
+    .cbtn.good    { border-color: var(--green); color: #81c784; }
+    .cbtn.good:hover { background: var(--green-dim); }
+
+    /* ─── Focus / A11y ───────────────────────────────── */
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card { animation: none; }
+      .cbtn, #btn-back { transition: none; }
+    }
+
+    /* ─── Phase palette ──────────────────────────────── */
+    .p-green  { background: #1a3a25; color: #6ed98c; }
+    .p-amber  { background: #3a2a0a; color: var(--accent); }
+    .p-orange { background: #3a1e0a; color: #f0a060; }
+    .p-red    { background: #2e0e0e; color: #f08080; }
+    .p-teal   { background: #0a2a2a; color: #60d0c0; }
+    .p-blue   { background: #0a1e3a; color: #80b0f0; }
+    .p-purple { background: #1e0a3a; color: #c090f0; }
+    .p-dark   { background: #100618; color: #c4a8f0; }
+    .p-slate  { background: #161e28; color: #9ab; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <header id="hd">
+    <button id="btn-back" data-testid="btn-back" disabled>← Back</button>
+    <div id="phase-wrap">
+      <span id="phase-badge" class="phase-pill" data-testid="phase-badge"></span>
+    </div>
+    <span id="step-counter"></span>
+  </header>
+
+  <main id="main">
+    <div class="card" id="card">
+      <span class="card-icon" id="card-icon"></span>
+      <h1 class="card-title" id="card-title" data-testid="step-title"></h1>
+      <p class="card-sub" id="card-sub"></p>
+      <div class="body" id="card-body" data-testid="step-body"></div>
+    </div>
+  </main>
+
+  <footer id="foot">
+    <div id="choices" data-testid="choices"></div>
+  </footer>
+
+</div>
+<script>
+/* ═══════════════════════════════════════════════════════
+   STEP DEFINITIONS
+   Each step: phase, phaseColor css class, icon, title, sub,
+   body (HTML string), choices [{label, next, style?}]
+═══════════════════════════════════════════════════════ */
+const STEPS = {
+
+  /* ── APARTMENT ─────────────────────────────────────── */
+  apartment: {
+    phase: 'Apartment', pc: 'p-green', icon: '🏠',
+    title: 'The Apartment',
+    sub: 'Your safe base — rest, craft, and prepare',
+    body: `
+<h3>Base Actions</h3>
+<div class="checklist">
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Heal wounds</strong>
+    Medical Aid check + 1× Medical Supplies → heals 1 wound on success
+    <span class="tt">+1 ⏱</span> whether success or failure. Critical failure → wound becomes <span class="danger">Infected</span>.
+  </div></div>
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Craft items</strong>
+    Consult crafting rules. Rations &amp; light sources still consumed on Time Track here; <em>ammo is not</em>.
+  </div></div>
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Manage storage</strong>
+    Closet: 60 gear slots. At level 15 a chest appears (+30 slots). Only worn gear is free of slot costs.
+  </div></div>
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Visit shrines</strong>
+    Spend 50 Mneme at a shrine → <span class="hi">+1</span> to next roll on that Protogenos' table.
+  </div></div>
+</div>
+<div class="box warn">
+  <strong>Before leaving:</strong> review Wounds · Trauma · Emotional State · Privation track · Nemesis Track.
+</div>`,
+    choices: [
+      { label: '🚪 Head out — choose a site', next: 'choose_site', style: 'primary' },
+    ],
+  },
+
+  /* ── CHOOSE SITE ────────────────────────────────────── */
+  choose_site: {
+    phase: 'Travel', pc: 'p-amber', icon: '🗺️',
+    title: 'Choose a Site',
+    sub: 'Where are you going today?',
+    body: `
+<p>Pick a destination or roll <kbd>D10</kbd>:</p>
+<table class="dtable">
+  <tr><td>1–2</td><td>Brooks High School</td></tr>
+  <tr><td>3–4</td><td>Riverside University Hospital</td></tr>
+  <tr><td>5–6</td><td>Governor's Palace</td></tr>
+  <tr><td>7–8</td><td>Apartment Block</td></tr>
+  <tr><td>9–10</td><td>Bosch Gardens <span class="muted">(Garden of Forking Paths)</span></td></tr>
+</table>
+<div class="box tip">
+  <strong>Apartment Block shortcut:</strong> Once cleared at least once, you may re-enter via the fire escape — no need to clear it again unless you choose to.
+</div>
+<div class="box tip">
+  <strong>Bosch Gardens:</strong> Rooms have <kbd>D3</kbd> exits. Use the D3+D6 Garden Room table to generate each new area. No fixed map.
+</div>
+<p>Traveling costs <span class="tt">+1 ⏱ Time Track</span>.</p>`,
+    choices: [
+      { label: '→ Arrive at site', next: 'site_setup', style: 'primary' },
+    ],
+  },
+
+  /* ── SITE SETUP ─────────────────────────────────────── */
+  site_setup: {
+    phase: 'Site Setup', pc: 'p-orange', icon: '📋',
+    title: 'Site Setup',
+    sub: 'Three rolls before you explore',
+    body: `
+<div class="steps">
+  <div class="step">
+    <div class="step-n">1</div>
+    <div class="step-body">
+      <strong>❄️ Cold Factor — roll <kbd>D12</kbd></strong>
+      Compare to your <span class="hi">Warmth</span> stat (sum of clothing + 1 for a torch).
+      <ul>
+        <li>Warmth ≥ Cold Factor: no effect</li>
+        <li>Each 2 pts below: <span class="hi">–1 to all skill tests</span></li>
+        <li>10+ pts below: <span class="danger">Death</span> after Time Track resets</li>
+      </ul>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">2</div>
+    <div class="step-body">
+      <strong>⚔️ Peril Level (P)</strong>
+      <table class="dtable" style="margin-top:6px">
+        <tr><td>≤ 20</td><td>P = 1</td></tr>
+        <tr><td>≤ 40</td><td>P = 2</td></tr>
+        <tr><td>≤ 60</td><td>P = 3</td></tr>
+        <tr><td>≤ 80</td><td>P = 4</td></tr>
+        <tr><td>≤ 100</td><td>P = 5</td></tr>
+      </table>
+      P appears in trap damage, enemy stats, puzzle difficulty, and NPC Reluctance.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">3</div>
+    <div class="step-body">
+      <strong>🎯 Ambush Encounters — roll <kbd>D6</kbd></strong>
+      Result = max ambushes possible this site.<br>
+      At the start of each Cycle: roll <kbd>D10</kbd> — on 1–2 you are <span class="danger">ambushed</span> (enemy has Initiative).
+    </div>
+  </div>
+</div>`,
+    choices: [
+      { label: '→ Enter first room', next: 'room_entry', style: 'primary' },
+    ],
+  },
+
+  /* ── ROOM ENTRY ─────────────────────────────────────── */
+  room_entry: {
+    phase: 'Room', pc: 'p-amber', icon: '🚪',
+    title: 'Entering a Room',
+    sub: 'How do you approach?',
+    body: `
+<div class="cols">
+  <div class="col-card hi">
+    <h4>⚠️ Cautious</h4>
+    <ul>
+      <li>Roll <strong>Stealth</strong> vs enemy's highest <strong>Awareness</strong></li>
+      <li>Auto-detect all traps</li>
+      <li><span class="tt">+1 ⏱</span> to Time Track</li>
+      <li>Costs 5 Stamina/round to maintain</li>
+    </ul>
+  </div>
+  <div class="col-card">
+    <h4>⚡ Normal</h4>
+    <ul>
+      <li>No time cost</li>
+      <li>Enemies have Initiative</li>
+      <li>Traps: Perception check to spot</li>
+    </ul>
+  </div>
+</div>`,
+    choices: [
+      { label: '⚠️ Enter cautiously', next: 'room_cautious' },
+      { label: '⚡ Enter normally', next: 'room_features' },
+    ],
+  },
+
+  /* ── ROOM ENTRY — CAUTIOUS ──────────────────────────── */
+  room_cautious: {
+    phase: 'Room', pc: 'p-amber', icon: '👁️',
+    title: 'Cautious Entry',
+    sub: 'Roll Stealth vs highest Awareness',
+    body: `
+<p>Both sides roll <kbd>D20</kbd> + skill. Highest result wins.</p>
+<div class="box warn">
+  <strong>On success:</strong> choose to <em>avoid combat entirely</em> or <em>initiate with Initiative + auto-hit</em>.
+  Your first attack will usually be Fast (3 Stamina) or Standard (5 Stamina) — maintaining Caution costs 5 Stamina/round.
+</div>
+<div class="box">
+  <strong>On failure:</strong> enemies gain Initiative.
+</div>
+<p class="muted">Traps are auto-detected regardless — you still need a <strong>DEX check</strong> to avoid them if you choose to proceed.</p>`,
+    choices: [
+      { label: '→ Proceed to Room Features', next: 'room_features', style: 'primary' },
+    ],
+  },
+
+  /* ── ROOM FEATURES ──────────────────────────────────── */
+  room_features: {
+    phase: 'Room', pc: 'p-amber', icon: '👀',
+    title: 'Room Features',
+    sub: 'Roll to describe what you see',
+    body: `
+<p>Roll <kbd>D100</kbd> on the <strong>Room Features</strong> table for your current site. This is purely atmospheric — it sets the scene but has no mechanical effect by itself.</p>
+<div class="box tip">
+  <strong>Bosch Gardens:</strong> Roll <kbd>D3</kbd> + <kbd>D6</kbd> on the Garden Room table instead.
+  Each room has <kbd>D3</kbd> exits.
+</div>
+<p class="muted">Record what you see — the description may hint at what's inside.</p>`,
+    choices: [
+      { label: '→ Roll Room Contents', next: 'room_contents', style: 'primary' },
+    ],
+  },
+
+  /* ── ROOM CONTENTS ──────────────────────────────────── */
+  room_contents: {
+    phase: 'Room', pc: 'p-amber', icon: '🎲',
+    title: 'Room Contents',
+    sub: 'Roll D100 — what is actually in this room?',
+    body: `
+<p>Roll <kbd>D100</kbd> on the <strong>Room Contents</strong> table for your current site.</p>
+<p>What did you find?</p>`,
+    choices: [
+      { label: '👹 Enemy',            next: 'enemy_reaction' },
+      { label: '⚡ Trap',             next: 'trap' },
+      { label: '🧩 Puzzle',           next: 'puzzle' },
+      { label: '🧑 NPC',              next: 'npc_encounter' },
+      { label: '📦 Empty / Loot only', next: 'scavenge' },
+    ],
+  },
+
+  /* ── ENEMY REACTION ─────────────────────────────────── */
+  enemy_reaction: {
+    phase: 'Encounter', pc: 'p-red', icon: '👹',
+    title: 'Enemy Encounter',
+    sub: 'Roll D10 — how does the enemy react?',
+    body: `
+<table class="dtable">
+  <tr><td>1–8</td><td>Aggressive — attacks</td></tr>
+  <tr><td>9–10</td><td>Wanders off — no combat</td></tr>
+</table>
+<p><strong>Modifiers to the roll result:</strong></p>
+<ul>
+  <li>–1 if you used a loud weapon in an adjacent/nearby room</li>
+  <li>–1 if you are visibly armed</li>
+</ul>
+<div class="box warn">
+  Each enemy you face causes <strong>Trauma</strong> — see the enemy's statblock for the amount.
+</div>`,
+    choices: [
+      { label: '⚔️ Hostile — fight!',       next: 'combat',  style: 'danger' },
+      { label: '🕊️ Wanders off — proceed', next: 'scavenge', style: 'good' },
+    ],
+  },
+
+  /* ── COMBAT ─────────────────────────────────────────── */
+  combat: {
+    phase: 'Combat', pc: 'p-red', icon: '⚔️',
+    title: 'Combat',
+    sub: 'Brutal, fast, and dangerous',
+    body: `
+<h3>Stamina (10/round)</h3>
+<table class="dtable">
+  <tr><td>Standard attack</td><td>5 Stamina</td></tr>
+  <tr><td>Heavy attack <span class="muted">(Powerful weapon)</span></td><td>8 Stamina</td></tr>
+  <tr><td>Fast attack <span class="muted">(Quick weapon)</span></td><td>3 Stamina</td></tr>
+  <tr><td>Take Cover <span class="muted">(DEF = 10+DEX, ranged only)</span></td><td>5 Stamina</td></tr>
+  <tr><td>Evade <span class="muted">(DEX check vs melee; fail = +1 enemy dmg)</span></td><td>1 Stamina</td></tr>
+  <tr><td>Draw / switch weapon</td><td>5 Stamina</td></tr>
+  <tr><td>Move <span class="muted">(5m, once per round)</span></td><td>free</td></tr>
+</table>
+<h3>Attack Roll</h3>
+<p>Roll <kbd>D20</kbd> + Close/Ranged Combat. Must meet or beat defender's <strong>DEFENSE</strong>.<br>
+<span class="danger">PCs have no base DEFENSE</span> — enemies auto-hit unless you Take Cover or Evade.</p>
+<h3>Damage (on hit)</h3>
+<p>Roll <kbd>D3</kbd>. Defender chooses <em>Wounds</em> or a <em>Condition</em>:</p>
+<table class="dtable">
+  <tr><td>1</td><td>1 Wound — or — Dazed(1) · Broken · Knocked Down</td></tr>
+  <tr><td>2</td><td>2 Wounds — or — Dazed(2) · Broken+Dazed(1) · KD+Dazed(1)</td></tr>
+  <tr><td>3</td><td>3 Wounds — or — Dazed(3) · Broken+Dazed(2) · KD+Dazed(2)</td></tr>
+</table>
+<p class="muted">Heavy: +1 to D3 · Fast: –1 to D3 (min 1) · Nat 20: auto-3 damage · Nat 1: Critical Miss table</p>
+<div class="box bad">
+  <strong>No light source?</strong> Gain <span class="hi">1 Trauma</span> per combat round.
+</div>`,
+    choices: [
+      { label: '✅ Combat won',   next: 'post_combat', style: 'good' },
+      { label: '💀 Character died', next: 'death',     style: 'danger' },
+    ],
+  },
+
+  /* ── DEATH ───────────────────────────────────────────── */
+  death: {
+    phase: 'Death', pc: 'p-dark', icon: '💀',
+    title: 'You Died',
+    sub: 'Roll D10 on the Death table',
+    body: `
+<table class="dtable">
+  <tr><td>1–2</td><td>Soul lost forever — character is gone</td></tr>
+  <tr><td>3–9</td><td>Lose the last Memory regained and all its benefits (level, Attribute/Skill points)</td></tr>
+  <tr><td>10</td><td>Gain a new Memory and all its benefits</td></tr>
+</table>
+<div class="box bad">
+  <strong>Consequences:</strong>
+  <ul>
+    <li>Wake up at the Apartment</li>
+    <li>Time Track <strong>resets</strong></li>
+    <li>Nemesis Track <span class="danger">+5</span></li>
+    <li>Weapons &amp; backpack contents remain at death location</li>
+    <li>You keep clothing, wearables, all Skills, Talents, and Attributes</li>
+    <li>Critical Injuries, negative/positive traits: <strong>unchanged</strong></li>
+  </ul>
+</div>
+<div class="box warn">
+  Return to your death location to recover your gear — if the site resets you lose it forever.
+</div>`,
+    choices: [
+      { label: '🏠 Wake up at the Apartment', next: 'apartment', style: 'primary' },
+    ],
+  },
+
+  /* ── POST COMBAT ─────────────────────────────────────── */
+  post_combat: {
+    phase: 'Combat', pc: 'p-red', icon: '🩹',
+    title: 'After Combat',
+    sub: 'Tend to wounds before moving on',
+    body: `
+<p>You may attempt to <strong>treat wounds</strong> now:</p>
+<div class="steps">
+  <div class="step">
+    <div class="step-n">1</div>
+    <div class="step-body">
+      Roll <strong>Medical Aid</strong> check + spend 1× Medical Supplies.
+      <span class="tt">+1 ⏱</span> regardless of outcome.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">2</div>
+    <div class="step-body">
+      Once per wound per Cycle. Success = healed. Failure = try next Cycle.
+      <span class="danger">Critical failure</span> = wound becomes Infected (need antibiotics).
+    </div>
+  </div>
+</div>
+<div class="box warn">
+  <strong>Bleeding:</strong> CON recovery check stanches it mid-fight; Medical Aid needed after combat to fully remove it (or it reopens next combat).
+</div>`,
+    choices: [
+      { label: '→ Search the room', next: 'scavenge', style: 'primary' },
+    ],
+  },
+
+  /* ── TRAP ────────────────────────────────────────────── */
+  trap: {
+    phase: 'Encounter', pc: 'p-orange', icon: '⚡',
+    title: 'Trap',
+    sub: 'Careful where you step',
+    body: `
+<p><strong>Unless you entered Cautiously</strong> (traps auto-detected):</p>
+<div class="steps">
+  <div class="step">
+    <div class="step-n">1</div>
+    <div class="step-body">
+      Roll <strong>Perception check</strong> to spot the trap before triggering it.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">2</div>
+    <div class="step-body">
+      If spotted: roll <strong>DEX check</strong> to avoid it.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">3</div>
+    <div class="step-body">
+      On trigger: roll <kbd>D10</kbd> on the <strong>Setbacks table</strong>.
+    </div>
+  </div>
+</div>
+<div class="box bad">
+  Setbacks range from minor injuries to <span class="danger">instant death</span> (D10 = 10). A successful First Aid check removes most Setback effects.
+</div>`,
+    choices: [
+      { label: '💀 Killed by the trap', next: 'death',    style: 'danger' },
+      { label: '→ Survived — search the room', next: 'scavenge', style: 'good' },
+    ],
+  },
+
+  /* ── PUZZLE ──────────────────────────────────────────── */
+  puzzle: {
+    phase: 'Encounter', pc: 'p-purple', icon: '🧩',
+    title: 'Puzzle',
+    sub: 'A lock on something valuable',
+    body: `
+<p>You have <span class="hi">INT ÷ 2 attempts</span> (round up) to solve it.</p>
+<div class="steps">
+  <div class="step">
+    <div class="step-n">1</div>
+    <div class="step-body">
+      <strong>Determine Puzzle Level</strong> — roll on the Puzzle Level table.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">2</div>
+    <div class="step-body">
+      Roll that many <kbd>D6</kbd> → total becomes the <strong>Target Number</strong>.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">3</div>
+    <div class="step-body">
+      Roll <kbd>D6</kbd> one at a time, adding or subtracting each result.
+      Hit the Target Number exactly to solve it.
+    </div>
+  </div>
+</div>
+<div class="box good">
+  <strong>Success: +10 to any Investigation Track of your choice.</strong>
+</div>
+<p class="muted">If you run out of attempts, the puzzle remains unsolved. You can return to try again next visit.</p>`,
+    choices: [
+      { label: '→ Proceed to search the room', next: 'scavenge', style: 'primary' },
+    ],
+  },
+
+  /* ── NPC ENCOUNTER ───────────────────────────────────── */
+  npc_encounter: {
+    phase: 'Encounter', pc: 'p-teal', icon: '🧑',
+    title: 'NPC Encounter',
+    sub: 'You are not alone in Riverside',
+    body: `
+<p>Roll <kbd>D10</kbd>:</p>
+<table class="dtable">
+  <tr><td>1–6</td><td>Random NPC</td></tr>
+  <tr><td>7–10</td><td>Dramatis Personae</td></tr>
+</table>
+<h3>Generate the NPC</h3>
+<ul>
+  <li><strong>Attributes:</strong> 3D6 each</li>
+  <li><strong>Skills:</strong> D6 per skill — 5–6 = has it (value: 3D20)</li>
+  <li><strong>Talents:</strong> 4 random from the Talents table</li>
+  <li><strong>Reluctance:</strong> P × D12 — subtract from your Persuasion when negotiating</li>
+</ul>
+<div class="box tip">
+  NPCs may offer <strong>Tasks</strong> — assignments to find someone or something.
+  A Task starts a new Investigation Track. Mark <span class="hi">+2</span> per room cleared toward it.
+</div>`,
+    choices: [
+      { label: '→ Proceed to search the room', next: 'scavenge', style: 'primary' },
+    ],
+  },
+
+  /* ── SCAVENGE ────────────────────────────────────────── */
+  scavenge: {
+    phase: 'Room', pc: 'p-amber', icon: '🔍',
+    title: 'Search the Room',
+    sub: 'Optional — once per room, after enemies are cleared',
+    body: `
+<p>You may <strong>search</strong> (gear, information) or <strong>scavenge</strong> (crafting supplies, rations) the room.</p>
+<ul>
+  <li>Each room can only be searched/scavenged <strong>once</strong></li>
+  <li>Searching costs <span class="tt">+1 ⏱ Time Track</span></li>
+</ul>
+<div class="box tip">
+  Gear stored in your bag uses Gear Slots. Worn items use no slots. Crafting Supplies, Medical Supplies, Rations &amp; Ammo: 1 slot per 10 units.
+</div>`,
+    choices: [
+      { label: '🔍 Searched / scavenged', next: 'track_updates' },
+      { label: '⏭️ Skipped',              next: 'track_updates' },
+    ],
+  },
+
+  /* ── TRACK UPDATES ───────────────────────────────────── */
+  track_updates: {
+    phase: 'Room', pc: 'p-amber', icon: '📊',
+    title: 'Update Your Tracks',
+    sub: 'Mark progress and check your state',
+    body: `
+<div class="checklist">
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Investigation Track: +2</strong>
+    For the current site. If working on an NPC Task, also advance that track by +2.
+  </div></div>
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Emotional State check?</strong>
+    Roll <strong>WIL check</strong> on any triggers from this room. Failure moves you one step on the Emotional Matrix.
+    <span class="muted">Neg: combat, wound, trap, negative trait, ally death, 5+ Trauma/room.
+    Pos: heal, site cleared, level up, lose Trauma.</span>
+  </div></div>
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Apply Trauma</strong>
+    Enemies per statblock. No light in combat: +1/round. Entering Devouring: +5.
+    At each 10-Trauma milestone: roll on Trauma table and gain –1 to all skills.
+  </div></div>
+  <div class="ci"><span class="ci-dot"></span><div>
+    <strong>Wounds &amp; Conditions</strong>
+    Remove expired Dazed (tick down X). Check Bleeding, Freezing, Infected.
+    Each wound = cumulative –2 to all actions.
+  </div></div>
+</div>`,
+    choices: [
+      { label: '→ Check the Time Track', next: 'time_check', style: 'primary' },
+    ],
+  },
+
+  /* ── TIME CHECK ──────────────────────────────────────── */
+  time_check: {
+    phase: 'Time', pc: 'p-slate', icon: '⏱️',
+    title: 'Time Track',
+    sub: 'Has the Time Track filled completely?',
+    body: `
+<h3>Things that advance the Time Track</h3>
+<ul>
+  <li>Every <strong>3 rooms explored</strong>: +1</li>
+  <li>Entering Cautiously: +1</li>
+  <li>Searching a room: +1</li>
+  <li>Performing First Aid on a wound: +1</li>
+  <li>Fully clearing a site: +1</li>
+  <li>Traveling between sites: +1</li>
+</ul>
+<p>A full Time Track = <strong>1 Cycle</strong>.</p>`,
+    choices: [
+      { label: '🔄 Yes — Time Track just filled (Cycle)', next: 'cycle_end' },
+      { label: '→ No — keep exploring',                  next: 'what_next' },
+    ],
+  },
+
+  /* ── CYCLE END ───────────────────────────────────────── */
+  cycle_end: {
+    phase: 'Cycle', pc: 'p-slate', icon: '🔄',
+    title: 'End of Cycle',
+    sub: 'Resolve in order',
+    body: `
+<div class="steps">
+  <div class="step">
+    <div class="step-n">1</div>
+    <div class="step-body">
+      <strong>Consume 1 Ration</strong> (food + water combined).
+      If none → advance <span class="danger">Privation track</span>:
+      Dizzy (–1) → Fatigued (CON check to act physically) → Debilitated (–4) → Dying (D4 damage/advance, can't heal normally).
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">2</div>
+    <div class="step-body">
+      <strong>Consume Light Source</strong> — tick off battery or torch use.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">3</div>
+    <div class="step-body">
+      <strong>Consume Ammo</strong> — as tracked on your sheet.
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">4</div>
+    <div class="step-body">
+      <strong>Ambush Check — roll <kbd>D10</kbd></strong>
+      On 1–2: <span class="danger">Ambush!</span> A random enemy appears with Initiative.
+      <span class="muted">(Only if ambush encounters remain for this site.)</span>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-n">5</div>
+    <div class="step-body">
+      <strong>Day tracking</strong> — every 10 Cycles = 1 Day.
+      Roll <kbd>D10</kbd> on the current day's <strong>Protogenos table</strong>.
+      <table class="dtable" style="margin-top:6px">
+        <tr><td>Mon</td><td>Moirai — Fate points</td></tr>
+        <tr><td>Tue</td><td>Ananke — Damage</td></tr>
+        <tr><td>Wed</td><td>Ourea — Stamina</td></tr>
+        <tr><td>Thu</td><td>Moros — Mneme</td></tr>
+        <tr><td>Fri</td><td>Metis — Rations found</td></tr>
+        <tr><td>Sat</td><td>Tartarus — Death rolls</td></tr>
+        <tr><td>Sun</td><td>Achlys — Emotional state</td></tr>
+      </table>
+    </div>
+  </div>
+</div>`,
+    choices: [
+      { label: '→ Check for the Devouring', next: 'devouring_check', style: 'primary' },
+    ],
+  },
+
+  /* ── DEVOURING CHECK ─────────────────────────────────── */
+  devouring_check: {
+    phase: 'Devouring?', pc: 'p-dark', icon: '🌑',
+    title: 'Is the Devouring Active?',
+    sub: 'Has reality shifted?',
+    body: `
+<p>Check your <strong>Devouring Track</strong> to see if a Devouring event has been triggered.</p>
+<div class="box dark">
+  When the Devouring hits: blinding light, then absolute darkness. Rooms rearrange. Reality twists.
+  A different rules set governs exploration during this period.
+</div>`,
+    choices: [
+      { label: '🌑 Yes — Devouring is active', next: 'devouring',  style: 'danger' },
+      { label: '✅ No — continue normally',    next: 'what_next',  style: 'good' },
+    ],
+  },
+
+  /* ── DEVOURING ───────────────────────────────────────── */
+  devouring: {
+    phase: 'The Devouring', pc: 'p-dark', icon: '🌑',
+    title: 'The Devouring',
+    sub: 'Reality has collapsed',
+    body: `
+<div class="box bad">
+  <strong>Entering the Devouring costs <span class="hi">+5 Trauma</span>.</strong>
+  This cannot be avoided with the Resolve skill.
+</div>
+<p>While active:</p>
+<ul>
+  <li>Use <strong>Devouring Room Features</strong> table instead of the site's normal one (D100)</li>
+  <li>At the start of each room, roll <kbd>D10</kbd> on the <strong>Devouring Events</strong> table:</li>
+</ul>
+<table class="dtable">
+  <tr><td>1–5</td><td>Encounter — face a random horror</td></tr>
+  <tr><td>6–7</td><td>Nemesis sighting — Nemesis Track <span class="danger">+D6</span></td></tr>
+  <tr><td>8–9</td><td>Impending Doom — move D3 left on Emotional Matrix, gain D3 Trauma</td></tr>
+  <tr><td>10</td><td>Extended — Devouring lasts +1 additional Cycle</td></tr>
+</table>
+<div class="box dark">
+  <strong>Taints:</strong> surviving the Devouring may grant you a Taint (D10 table) — corrupting modifications that give power at a cost.
+</div>`,
+    choices: [
+      { label: '→ Continue', next: 'what_next', style: 'primary' },
+    ],
+  },
+
+  /* ── WHAT NEXT ───────────────────────────────────────── */
+  what_next: {
+    phase: 'Decision', pc: 'p-amber', icon: '🔀',
+    title: 'What Next?',
+    sub: 'The room is done — choose your next move',
+    body: `
+<div class="box warn">
+  <strong>Nemesis Track:</strong> if it's filled, your Nemesis finds and attacks you.
+  Your Nemesis mirrors your own stats with: +1 max Wound · always acts first · you suffer –2 attacking it.
+</div>
+<p>Each time your <strong>Nemesis Track</strong> fills:</p>
+<ul>
+  <li>Site cleared: <span class="danger">+10</span></li>
+  <li>Dying: <span class="danger">+5</span></li>
+  <li>Failing a Task: <span class="danger">+5</span></li>
+</ul>`,
+    choices: [
+      { label: '🚪 Explore another room',               next: 'room_entry' },
+      { label: '⚔️ Challenge the Site\'s Makhe (boss)', next: 'makhe_check' },
+      { label: '🏠 Return to the Apartment',            next: 'return_base' },
+    ],
+  },
+
+  /* ── RETURN BASE ─────────────────────────────────────── */
+  return_base: {
+    phase: 'Travel', pc: 'p-green', icon: '🚶',
+    title: 'Returning to the Apartment',
+    sub: 'Head back to safety',
+    body: `
+<p>Leaving the site costs <span class="tt">+1 ⏱ Time Track</span>.</p>
+<div class="box good">
+  <strong>The site is preserved.</strong>
+  It will not reset until you defeat its Makhe or use the <em>Neikea Stone</em>.
+  You can continue exploring next session.
+</div>
+<p>Your weapons and backpack contents travel with you.</p>`,
+    choices: [
+      { label: '🏠 Arrive at the Apartment', next: 'apartment', style: 'primary' },
+    ],
+  },
+
+  /* ── MAKHE CHECK ─────────────────────────────────────── */
+  makhe_check: {
+    phase: 'Boss', pc: 'p-red', icon: '🎯',
+    title: 'Investigation Check',
+    sub: 'Can you find the Makhe?',
+    body: `
+<p>Roll <kbd>D100</kbd>. You need to score <strong>equal to or under</strong> your current Investigation Track value.</p>
+<p class="muted"><em>Example: Track at 60 → need 60 or lower.</em></p>
+<div class="box warn">
+  <strong>On failure:</strong> you suffer 2 Wounds AND the Makhe appears anyway.
+</div>
+<div class="box tip">
+  Raise your track by exploring more rooms (+2/room) or solving puzzles (+10/puzzle) before attempting this.
+</div>`,
+    choices: [
+      { label: '✅ Passed — face the Makhe!', next: 'makhe_fight', style: 'good'   },
+      { label: '❌ Failed — 2 wounds + Makhe appears', next: 'makhe_fight', style: 'danger' },
+    ],
+  },
+
+  /* ── MAKHE FIGHT ─────────────────────────────────────── */
+  makhe_fight: {
+    phase: 'Boss', pc: 'p-red', icon: '🐉',
+    title: 'The Makhe',
+    sub: 'The horror that guards this site — standard combat rules apply',
+    body: `
+<ul>
+  <li>Use the Makhe's statblock from Chapter 6</li>
+  <li>All standard combat rules apply — Stamina, attacks, damage, conditions</li>
+  <li>Apply Trauma from the Makhe per its statblock</li>
+  <li>This is the toughest fight in the site — prepare accordingly</li>
+</ul>
+<div class="box bad">
+  <strong>Tip:</strong> ensure you have Medical Supplies and a Ration before engaging. A Fate point can trigger a Random Combat Event.
+</div>`,
+    choices: [
+      { label: '🏆 Makhe defeated!',    next: 'site_cleared', style: 'good'   },
+      { label: '💀 Character died',     next: 'death',        style: 'danger' },
+    ],
+  },
+
+  /* ── SITE CLEARED ────────────────────────────────────── */
+  site_cleared: {
+    phase: 'Cleared!', pc: 'p-green', icon: '✅',
+    title: 'Site Cleared!',
+    sub: 'Mark your progress and collect rewards',
+    body: `
+<div class="box good">
+  <strong>Rewards:</strong>
+  <ul>
+    <li>Site Exploration Track <span class="hi">+1 milestone</span></li>
+    <li>Nemesis Track <span class="danger">+10</span></li>
+    <li>Check milestones — certain levels unlock a new <strong>Talent</strong> (roll or pick)</li>
+    <li>Milestone 10 → reset the track for this site, start reward cycle again</li>
+  </ul>
+</div>
+<div class="box warn">
+  <strong>Time costs:</strong> fully clearing a site <span class="tt">+1 ⏱</span> · traveling back <span class="tt">+1 ⏱</span>
+</div>
+<div class="box tip">
+  <strong>Trauma recovery this session:</strong>
+  Each Phonos killed: <span class="hi">–1 Trauma</span> ·
+  Makhe killed: <span class="hi">–10 Trauma</span>
+</div>`,
+    choices: [
+      { label: '🏠 Return to the Apartment', next: 'apartment', style: 'primary' },
+    ],
+  },
+
+};
+
+/* ═══════════════════════════════════════════════════════
+   STATE MACHINE ENGINE
+═══════════════════════════════════════════════════════ */
+let current = 'apartment';
+let history  = [];
+const TOTAL  = Object.keys(STEPS).length;
+
+/* Validate all goto targets exist (dev safety net) */
+(function validate() {
+  let ok = true;
+  for (const [id, step] of Object.entries(STEPS)) {
+    for (const c of step.choices) {
+      if (!STEPS[c.next]) {
+        console.error(`[wizard] Step "${id}" choice "${c.label}" → unknown state "${c.next}"`);
+        ok = false;
+      }
+    }
+  }
+  if (ok) console.info('[wizard] All step transitions validated ✓');
+})();
+
+function goTo(id) {
+  if (!STEPS[id]) return;
+  history.push(current);
+  current = id;
+  render();
+}
+
+function goBack() {
+  if (!history.length) return;
+  current = history.pop();
+  render();
+}
+
+function render() {
+  const step = STEPS[current];
+  if (!step) return;
+
+  /* Phase badge */
+  const badge = document.getElementById('phase-badge');
+  badge.textContent = step.phase;
+  badge.className   = 'phase-pill ' + step.pc;
+  badge.dataset.phase = step.pc;
+
+  /* Card content */
+  document.getElementById('card-icon').textContent  = step.icon;
+  document.getElementById('card-title').textContent = step.title;
+  document.getElementById('card-sub').textContent   = step.sub;
+  document.getElementById('card-body').innerHTML    = step.body;
+
+  /* Step counter */
+  const idx = Object.keys(STEPS).indexOf(current) + 1;
+  document.getElementById('step-counter').textContent = idx + '/' + TOTAL;
+
+  /* Back button */
+  const back = document.getElementById('btn-back');
+  back.disabled = (history.length === 0);
+
+  /* Choice buttons */
+  const choices = document.getElementById('choices');
+  choices.innerHTML = '';
+  step.choices.forEach((c, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'cbtn ' + (c.style || '');
+    btn.textContent = c.label;
+    btn.dataset.testid = 'choice-' + i;
+    btn.dataset.choice  = c.next;
+    btn.addEventListener('click', () => goTo(c.next));
+    choices.appendChild(btn);
+  });
+
+  /* Re-animate card */
+  const card = document.getElementById('card');
+  card.style.animation = 'none';
+  requestAnimationFrame(() => { card.style.animation = ''; });
+
+  /* Scroll main to top */
+  document.getElementById('main').scrollTop = 0;
+}
+
+/* Keyboard shortcuts: 1-9 to pick choice, Backspace to go back */
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const num = parseInt(e.key);
+  if (num >= 1 && num <= 9) {
+    const btns = document.querySelectorAll('#choices .cbtn');
+    if (btns[num - 1]) btns[num - 1].click();
+  }
+  if (e.key === 'Backspace' || e.key === 'ArrowLeft') {
+    if (history.length) goBack();
+  }
+});
+
+/* Back button */
+document.getElementById('btn-back').addEventListener('click', goBack);
+
+/* Boot */
+render();
+</script>
+</body>
+</html>
